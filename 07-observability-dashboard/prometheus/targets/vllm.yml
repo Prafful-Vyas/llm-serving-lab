@@ -1,0 +1,2 @@
+# one entry per engine process (project 04 runs two: small on 8001, large on 8002)
+- targets: ["localhost:8000", "localhost:8001", "localhost:8002"]

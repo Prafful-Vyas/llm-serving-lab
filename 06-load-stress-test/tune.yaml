@@ -1,0 +1,14 @@
+# One change per config versus "default" (base_args), each measured with a full ramp.
+template: "vllm serve {model} --port {port} {args}"
+base_args: "--max-model-len 8192 --gpu-memory-utilization 0.90 --no-enable-prefix-caching"
+configs:
+  - {name: default,            args: ""}
+  - {name: max-num-seqs-32,    args: "--max-num-seqs 32"}
+  - {name: max-num-seqs-64,    args: "--max-num-seqs 64"}
+  - {name: max-num-seqs-256,   args: "--max-num-seqs 256"}
+  - {name: batched-tokens-2k,  args: "--max-num-batched-tokens 2048"}
+  - {name: batched-tokens-4k,  args: "--max-num-batched-tokens 4096"}
+  - {name: batched-tokens-16k, args: "--max-num-batched-tokens 16384"}
+  - {name: max-len-4k,         args: "--max-model-len 4096"}
+  - {name: gpu-mem-095,        args: "--gpu-memory-utilization 0.95"}
+  - {name: prefix-caching,     args: "--enable-prefix-caching"}

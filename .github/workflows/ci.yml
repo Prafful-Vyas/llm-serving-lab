@@ -1,0 +1,83 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  GATEWAY_DIR: ${{ github.workspace }}/gateway
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - run: pytest
+
+  # Every project's runner + report in --quick mode against the mock engine and mock Anthropic API,
+  # through the real gateway (checked out next to the lab), with invariant assertions.
+  smoke-mock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: Prafful-Vyas/llm-inference-gateway, path: gateway }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt -r gateway/requirements.txt
+      - run: python scripts/smoke_mock.py
+
+  # Projects 01–03 against the real vLLM engine (CPU build, Qwen2.5-0.5B): checks the runners against
+  # real metric names, /tokenize, startup-log parsing and engine restarts. Numbers are CPU smoke values,
+  # uploaded as an artifact, never reported as GPU results.
+  vllm-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      MODEL: Qwen/Qwen2.5-0.5B-Instruct
+      IMAGE: vllm/vllm-openai-cpu:v0.34.0-x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ env.MODEL }}
+      - name: Engine template (docker, 3 of 4 vCPUs, eager)
+        run: |
+          echo "TEMPLATE=docker run --rm --name {name} -p {port}:8000 --shm-size=4g --cap-add SYS_NICE --security-opt seccomp=unconfined -v $HOME/.cache/huggingface:/root/.cache/huggingface -e VLLM_CPU_KVCACHE_SPACE=4 -e VLLM_CPU_OMP_THREADS_BIND=0-2 --entrypoint vllm $IMAGE serve {model} --dtype bfloat16 --enforce-eager {args}" >> $GITHUB_ENV
+          docker pull $IMAGE
+      - name: 03 prefix caching (A off / B on, two engine starts)
+        run: |
+          python 03-prefix-caching/run.py --quick --model $MODEL --port 8000 --template "$TEMPLATE" \
+            --workloads w1-shared-system w4-unique-prefix --results-dir smoke/03
+          python 03-prefix-caching/report.py --results-dir smoke/03 --out smoke/03/out
+          cat smoke/03/out/REPORT.md >> $GITHUB_STEP_SUMMARY
+      - name: 02 quantization runner (bf16 only on CPU)
+        run: |
+          python 02-quantization-comparison/run.py --quick --only bf16 --port 8000 --template "$TEMPLATE" \
+            --results-dir smoke/02
+          python 02-quantization-comparison/report.py --results-dir smoke/02 --out smoke/02/out
+      - name: 01 serving baseline (engine started by hand, as on the GPU box)
+        run: |
+          docker run -d --name base -p 8000:8000 --shm-size=4g --cap-add SYS_NICE --security-opt seccomp=unconfined \
+            -v $HOME/.cache/huggingface:/root/.cache/huggingface -e VLLM_CPU_KVCACHE_SPACE=4 \
+            -e VLLM_CPU_OMP_THREADS_BIND=0-2 --entrypoint vllm $IMAGE serve $MODEL --dtype bfloat16 --enforce-eager \
+            --max-model-len 4096 --no-enable-prefix-caching
+          for i in $(seq 1 120); do curl -sf localhost:8000/v1/models >/dev/null && break; sleep 5; done
+          docker logs base > smoke-base.log 2>&1
+          python 01-serving-baseline/run.py --root http://127.0.0.1:8000 --model $MODEL --label cpu-0.5b --quick \
+            --server-log smoke-base.log --results-dir smoke/01
+          python 01-serving-baseline/report.py --results-dir smoke/01 --out smoke/01/out
+          cat smoke/01/out/REPORT.md >> $GITHUB_STEP_SUMMARY
+      - if: always()
+        run: docker ps -a; docker logs base 2>&1 | tail -30 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: vllm-cpu-smoke, path: smoke/ }

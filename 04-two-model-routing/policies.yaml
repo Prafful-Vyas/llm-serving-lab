@@ -1,0 +1,18 @@
+# Routing policies compared on the same mixed workload. Rules are evaluated in order; first match wins.
+# Prompt tokens come from the engine's tokenizer (/tokenize on the small model) when available.
+policies:
+  P0-all-large: {default: large, rules: []}
+  P1-all-small: {default: small, rules: []}
+  P2-length:
+    default: small
+    rules:
+      - {when: {min_prompt_tokens: 1024}, model: large, reason: long_prompt}
+  P3-length-task:
+    default: small
+    rules:
+      - {when: {min_prompt_tokens: 1024}, model: large, reason: long_prompt}
+      - {when: {regex: '```|\bdef |\bclass |python|function|implement'}, model: large, reason: code}
+      - {when: {regex: '\d+\s*[-+*/x]\s*\d+|how many|how much|step by step|solve|percent|\$\d'}, model: large, reason: math}
+      - {when: {any_keyword: [prove, reason, explain why, compare]}, model: large, reason: reasoning}
+# P2 threshold sweep (N = prompt tokens that send a request to the large model)
+sweep_thresholds: [64, 256, 1024, 4096]

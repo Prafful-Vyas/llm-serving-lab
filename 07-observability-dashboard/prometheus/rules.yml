@@ -1,0 +1,80 @@
+# Alerts and daily checks for the LLM serving stack. Thresholds are starting points: replace them
+# with values derived from the project 01/06 baselines and cite the source in RUNBOOK.md.
+groups:
+  - name: llm-serving
+    rules:
+      - alert: TTFTP95OverSLO
+        expr: histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels: {severity: page}
+        annotations:
+          summary: "TTFT p95 {{ $value | humanizeDuration }} is over the 1 s SLO"
+          runbook: "RUNBOOK.md#1-ttft-p95-over-slo"
+
+      - alert: QueueBuildingUp
+        expr: max by (instance) (vllm:num_requests_waiting) > 20
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.instance }} has {{ $value }} requests waiting"
+          runbook: "RUNBOOK.md#2-queue-building-up"
+
+      - alert: KVCachePressure
+        expr: |
+          max by (instance) (vllm:kv_cache_usage_perc) > 0.95
+          and on (instance) sum by (instance) (rate(vllm:num_preemptions_total[5m])) > 0
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.instance }} KV cache full and preempting"
+          runbook: "RUNBOOK.md#3-kv-cache-pressure"
+
+      - alert: GatewayErrorRate
+        expr: |
+          sum(rate(llmgw_requests_total{status="error"}[5m])) / sum(rate(llmgw_requests_total[5m])) > 0.02
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: "Gateway error rate {{ $value | humanizePercentage }}"
+          runbook: "RUNBOOK.md#4-error-rate"
+
+      - alert: BackendCircuitOpen
+        expr: max by (backend) (llmgw_circuit_open) == 1
+        for: 2m
+        labels: {severity: page}
+        annotations:
+          summary: "Circuit open for backend {{ $labels.backend }}; traffic is on fallback"
+          runbook: "RUNBOOK.md#5-backend-circuit-open"
+
+      - alert: EscalationSpendNearCap
+        expr: llmgw_escalation_spent_usd{window="day"} > 0.8 * llmgw_escalation_budget_usd{window="day"}
+        labels: {severity: ticket}
+        annotations:
+          summary: "Escalation spend today is over 80% of the daily cap"
+          runbook: "RUNBOOK.md#6-escalation-spend-near-cap"
+
+      - alert: PrefixCacheHitRateDrop
+        # daily check: last 24h hit rate below 70% of the 7-day rate (a changed prompt template is the usual cause)
+        expr: |
+          (sum(increase(vllm:prefix_cache_hits_total[1d])) / sum(increase(vllm:prefix_cache_queries_total[1d])))
+          < 0.7 * (sum(increase(vllm:prefix_cache_hits_total[7d])) / sum(increase(vllm:prefix_cache_queries_total[7d])))
+        for: 1h
+        labels: {severity: daily}
+        annotations:
+          summary: "Prefix cache hit rate dropped below 70% of its 7-day level"
+          runbook: "RUNBOOK.md#7-prefix-cache-hit-rate-drop"
+
+      - alert: GPUIdleWhilePaying
+        expr: avg_over_time(DCGM_FI_DEV_GPU_UTIL[6h]) < 20
+        labels: {severity: daily}
+        annotations:
+          summary: "GPU {{ $labels.gpu }} averaged under 20% for 6 h: paying for idle capacity"
+          runbook: "RUNBOOK.md#daily-checks"
+
+      - alert: GPUHot
+        expr: DCGM_FI_DEV_GPU_TEMP > 85
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "GPU {{ $labels.gpu }} at {{ $value }} C"
+          runbook: "RUNBOOK.md#daily-checks"

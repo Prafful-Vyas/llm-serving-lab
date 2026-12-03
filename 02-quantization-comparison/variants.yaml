@@ -1,0 +1,11 @@
+# One entry per precision; every other flag is shared (common_args) so only quantization changes.
+template: "vllm serve {model} --port {port} {args}"
+common_args: "--max-model-len 8192 --gpu-memory-utilization 0.90 --no-enable-prefix-caching"
+reference: bf16
+variants:
+  - {name: bf16,      model: Qwen/Qwen2.5-14B-Instruct,           args: "--dtype bfloat16"}
+  - {name: fp8,       model: Qwen/Qwen2.5-14B-Instruct,           args: "--quantization fp8"}
+  - {name: gptq-int8, model: Qwen/Qwen2.5-14B-Instruct-GPTQ-Int8, args: ""}
+  - {name: awq-int4,  model: Qwen/Qwen2.5-14B-Instruct-AWQ,       args: ""}
+  - {name: gptq-int4, model: Qwen/Qwen2.5-14B-Instruct-GPTQ-Int4, args: ""}
+  - {name: bf16-kvfp8, model: Qwen/Qwen2.5-14B-Instruct,          args: "--dtype bfloat16 --kv-cache-dtype fp8"}
