@@ -36,7 +36,7 @@ jobs:
   # uploaded as an artifact, never reported as GPU results.
   vllm-cpu:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     env:
       MODEL: Qwen/Qwen2.5-0.5B-Instruct
       IMAGE: vllm/vllm-openai-cpu:v0.34.0-x86_64
@@ -59,11 +59,6 @@ jobs:
             --workloads w1-shared-system w4-unique-prefix --results-dir smoke/03
           python 03-prefix-caching/report.py --results-dir smoke/03 --out smoke/03/out
           cat smoke/03/out/REPORT.md >> $GITHUB_STEP_SUMMARY
-      - name: 02 quantization runner (bf16 only on CPU)
-        run: |
-          python 02-quantization-comparison/run.py --quick --only bf16 --model $MODEL --port 8000 --template "$TEMPLATE" \
-            --results-dir smoke/02
-          python 02-quantization-comparison/report.py --results-dir smoke/02 --out smoke/02/out
       - name: 01 serving baseline (engine started by hand, as on the GPU box)
         run: |
           docker run -d --name base -p 8000:8000 --shm-size=4g --cap-add SYS_NICE --security-opt seccomp=unconfined \
@@ -76,6 +71,12 @@ jobs:
             --server-log smoke-base.log --results-dir smoke/01
           python 01-serving-baseline/report.py --results-dir smoke/01 --out smoke/01/out
           cat smoke/01/out/REPORT.md >> $GITHUB_STEP_SUMMARY
+          docker rm -f base
+      - name: 02 quantization runner (bf16 only on CPU)
+        run: |
+          python 02-quantization-comparison/run.py --quick --only bf16 --model $MODEL --port 8000 --template "$TEMPLATE" \
+            --results-dir smoke/02
+          python 02-quantization-comparison/report.py --results-dir smoke/02 --out smoke/02/out
       - if: always()
         run: docker ps -a; docker logs base 2>&1 | tail -30 || true
       - uses: actions/upload-artifact@v4
