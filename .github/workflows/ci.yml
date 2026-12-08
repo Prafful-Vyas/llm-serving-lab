@@ -61,7 +61,7 @@ jobs:
           cat smoke/03/out/REPORT.md >> $GITHUB_STEP_SUMMARY
       - name: 02 quantization runner (bf16 only on CPU)
         run: |
-          python 02-quantization-comparison/run.py --quick --only bf16 --port 8000 --template "$TEMPLATE" \
+          python 02-quantization-comparison/run.py --quick --only bf16 --model $MODEL --port 8000 --template "$TEMPLATE" \
             --results-dir smoke/02
           python 02-quantization-comparison/report.py --results-dir smoke/02 --out smoke/02/out
       - name: 01 serving baseline (engine started by hand, as on the GPU box)

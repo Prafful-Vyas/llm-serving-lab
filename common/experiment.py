@@ -14,11 +14,13 @@ KEYS = ["req_per_s", "output_tok_per_s", "ttft_p50_ms", "ttft_p95_ms", "ttft_p99
 
 def run_point(root: str, model: str, items: list[dict], *, concurrency=None, schedule=None, requests=None,
               repeats=3, max_tokens=None, ignore_eos=False, slo: Slo | None = None, records_dir=None,
-              tag="point", headers=None, warmup=2) -> dict:
-    """root = server root (no /v1). Returns per-repeat summaries plus median/min/max per key metric."""
+              tag="point", headers=None, warmup=2, item_transform=None) -> dict:
+    """root = server root (no /v1). Returns per-repeat summaries plus median/min/max per key metric.
+    item_transform(items, repeat_index) lets a caller vary prompts per repeat (e.g. a cache-busting salt)."""
     reps = []
     for i in range(repeats):
-        spec = LoadSpec(url=f"{root}/v1", model=model, items=items, concurrency=concurrency, schedule=schedule,
+        rep_items = item_transform(items, i) if item_transform else items
+        spec = LoadSpec(url=f"{root}/v1", model=model, items=rep_items, concurrency=concurrency, schedule=schedule,
                         requests=requests, max_tokens=max_tokens, ignore_eos=ignore_eos, seed=i,
                         headers=headers or {}, warmup=warmup)
         gpu_csv = Path(records_dir or tempfile.gettempdir()) / f"{tag}.r{i}.gpu.csv"

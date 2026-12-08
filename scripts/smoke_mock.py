@@ -81,12 +81,13 @@ def main():
             assert "Where quality degrades" in (tmp / "02/out/REPORT.md").read_text(encoding="utf-8")
         if want("03"):
             sh("03-prefix-caching/run.py", "--quick", "--model", "mock-model", "--port", port(),
-               "--template", MOCK % "--kv-tokens 3000", "--workloads", "w1-shared-system", "w4-unique-prefix",
+               "--template", MOCK % "--kv-tokens 500000", "--workloads", "w1-shared-system", "w4-unique-prefix",
                "--results-dir", tmp / "03")
             sh("03-prefix-caching/report.py", "--results-dir", tmp / "03", "--out", tmp / "03/out")
             w1 = latest(tmp / "03", "B-on_w1-shared-system_c1")["aggregate"]["prefix_cache_hit_rate"]["median"]
-            w4 = latest(tmp / "03", "B-on_w4-unique-prefix_c1")["aggregate"]["prefix_cache_hit_rate"]["median"]
-            assert w1 > 0.5 and w4 < 0.05, (w1, w4)  # shared prefix hits, the control does not
+            w4 = [latest(tmp / "03", f"B-on_w4-unique-prefix_c{c}")["aggregate"]["prefix_cache_hit_rate"]["median"]
+                  for c in (1, 8)]
+            assert w1 > 0.5 and max(w4) < 0.05, (w1, w4)  # shared prefix hits; the control never does, at any level
         if want("06"):
             sh("06-load-stress-test/run.py", "tune", "--quick", "--model", "mock-model", "--port", port(),
                "--only", "default", "--template", MOCK % "--max-num-seqs 4", "--rates", "1", "8", "64",

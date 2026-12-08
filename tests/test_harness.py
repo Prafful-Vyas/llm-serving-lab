@@ -117,3 +117,21 @@ def test_stats():
     d, lo, hi = stats.paired_bootstrap_diff([True] * 50, [True] * 40 + [False] * 10)
     assert d == 0.2 and lo > 0
     assert parse_schedule("60:1,30:4") == [(60.0, 1.0), (30.0, 4.0)]
+
+
+def test_salted_passes_do_not_inherit_a_previous_pass_cache(mock_engine):
+    """Regression (found on real vLLM in CI): re-sending the same 'unique' prompts at a second concurrency
+    level hit the cache filled by the first pass. Each pass must start cold."""
+    import importlib.util
+    from pathlib import Path
+    from common.experiment import run_point
+    spec = importlib.util.spec_from_file_location("pc_run", Path(__file__).parent.parent / "03-prefix-caching" / "run.py")
+    pc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pc)
+    root, _ = mock_engine(kv_tokens=500_000)  # big enough that nothing is evicted
+    items = workloads.unique_prefix(COUNTER, prefix_tokens=400, n=6, max_tokens=2)
+    hits = [run_point(root, "mock-model", items, concurrency=c, requests=len(items), repeats=2, warmup=0,
+                      item_transform=pc.salted(f"w4-c{c}"))["aggregate"]["prefix_cache_hit_rate"]["max"] for c in (1, 4)]
+    assert all(h < 0.05 for h in hits), hits
+    unsalted = run_point(root, "mock-model", items, concurrency=1, requests=len(items), repeats=2, warmup=0)
+    assert unsalted["aggregate"]["prefix_cache_hit_rate"]["max"] > 0.5  # what the bug looked like

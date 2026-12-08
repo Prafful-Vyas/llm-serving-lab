@@ -52,6 +52,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=str(HERE / "variants.yaml"))
     ap.add_argument("--only", nargs="*")
+    ap.add_argument("--model", help="override every variant's checkpoint (CI runs the flow on a small CPU model)")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--template", help="override the launch template (e.g. docker for CPU smoke tests)")
     ap.add_argument("--gpu-usd-per-hour", type=float)
@@ -65,6 +66,8 @@ def main():
     for v in cfg["variants"]:
         if a.only and v["name"] not in a.only:
             continue
+        if a.model:
+            v = {**v, "model": a.model}
         sc = ServerConfig(name=f"q-{v['name']}", model=v["model"], port=a.port,
                           args=f"{cfg.get('common_args', '')} {v['args']}".strip(),
                           template=a.template or cfg["template"])

@@ -21,6 +21,20 @@ COMMON = "--max-model-len 16384 --gpu-memory-utilization 0.90 --enable-prompt-to
 CONFIGS = {"A-off": f"{COMMON} --no-enable-prefix-caching", "B-on": f"{COMMON} --enable-prefix-caching"}
 
 
+def salted(tag: str):
+    """Prefixes every item's first message with a per-run marker. Each measured pass starts with a cold
+    cache (an earlier pass of the same prompts would otherwise be served from the prefix cache), while the
+    sharing pattern inside the pass is unchanged."""
+    def transform(items: list[dict], rep: int) -> list[dict]:
+        out = []
+        for it in items:
+            msgs = [dict(m) for m in it["messages"]]
+            msgs[0]["content"] = f"[run {tag}-r{rep}] " + msgs[0]["content"]
+            out.append({**it, "messages": msgs})
+        return out
+    return transform
+
+
 def build(name: str, counter, quick: bool) -> list[dict]:
     if quick:
         small = {"w1-shared-system": lambda: workloads.shared_system(counter, prefix_tokens=400, n=16, max_tokens=8),
@@ -64,7 +78,7 @@ def main():
                     # W2/W3/W6 are order-sensitive (history and eviction), so every item runs once, in order.
                     res = run_point(srv.root, a.model, items, concurrency=c, requests=len(items),
                                     repeats=1 if a.quick else 3, warmup=0, records_dir=out_root / "records",
-                                    tag=f"{cfg_name}_{wl}_c{c}")
+                                    tag=f"{cfg_name}_{wl}_c{c}", item_transform=salted(f"{wl}-c{c}"))
                     per_class = {}
                     for rep in [0]:
                         recs = workloads.load_jsonl(out_root / "records" / f"{cfg_name}_{wl}_c{c}.r{rep}.records.jsonl")
